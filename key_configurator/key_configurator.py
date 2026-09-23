@@ -46,6 +46,7 @@
 # POSSIBILITY OF SUCH DAMAGE.
 
 import json
+import string
 import time
 import threading
 import tkinter as tk
@@ -89,7 +90,7 @@ def str_is_hex(str):
     """
     Check if a string represents a hex string.
     """
-    hex_digits=set("0123456789abcdefABCDEF")
+    hex_digits=set(string.hexdigits)
     return all(c in hex_digits for c in str)
 
 def ext_otp_get_octet_and_bit_idx(row_idx):
