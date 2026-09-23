@@ -46,8 +46,6 @@
 # POSSIBILITY OF SUCH DAMAGE.
 
 import json
-import time
-import threading
 import tkinter as tk
 from tkinter import messagebox, ttk, filedialog
 import hashlib
@@ -1186,27 +1184,6 @@ class ToolTip:
             self.tip_window.destroy()
         self.tip_window = None
 
-def HALF_HZ_LOOP(app):
-    """
-    """
-    flag = False
-    while True:
-        err = app.validateMPKHValues()
-        err += app.validateKeyCntValue()
-        err += app.validateKeyRevValue()
-        err += app.validateSBLSWRevValue()
-        err += app.validateSYSFWSWRevValue()
-        err += app.validateBRDCFGSWRevValue()
-        err += app.validateMSVValue()
-        err += app.validateBootModeValues()
-        err += app.validateExtOtpValues()
-
-        time.sleep(2)
-
-        if not flag:
-            app.showDisclaimer()
-            flag = True
-
 class App:
     """
     This class creates the user interface and provides methods to interact with the elements of the user interface.
@@ -1256,8 +1233,8 @@ class App:
         self.definitions = ""
         self.blob_declarations = ""
 
-        self.two_hz_thread=threading.Thread(target = HALF_HZ_LOOP, args=(self,), daemon=True)
-        self.two_hz_thread.start()
+        self.__bindInputValidation()
+        self.root0.after(0, self.showDisclaimer)
     
     #######################################################
     # FUNCTIONS TO CREATE AND INTERACT WITH WIDGETS - START
@@ -1449,7 +1426,7 @@ Provide the SMPKH in the form of hex string, ex: a24baf.... (128 characters.)
 It is advised to Write Protect SMPKH Efuses (via write protect feature) as altering these efuses accidentally can lead to permanent failure of device boot.
 """)
         self.smpkh_err = tk.Label(self.smpkh_segment_sub_frm0, text="", fg="#c00000")
-        self.smpkh_button = tk.Button(self.smpkh_segment_sub_frm0, text="Load SMPKH", width=20, command=lambda: calculate_hash_from_file(self.smpkh_box))
+        self.smpkh_button = tk.Button(self.smpkh_segment_sub_frm0, text="Load SMPKH", width=20, command=lambda: self.__loadHashInto(self.smpkh_box))
         
         self.smpkh_box.grid(row=0, column=0)
         self.smpkh_help.grid(row=0, column=1)
@@ -1482,7 +1459,7 @@ It can be activated once product is deployed in field via incremental programmin
 If backup key is not provisioned by keywriter lite on HS-FS device then it is not possible to program it after the device transitions to HS-SE.
 It is advised to Write Protect BMPKH Efuses (via write protect feature) as altering these efuses accidentally can lead to permanent failure of device boot.
 """)
-        self.bmpkh_button = tk.Button(self.bmpkh_segment_sub_frm0, text="Load BMPKH", width=20, command=lambda: calculate_hash_from_file(self.bmpkh_box))
+        self.bmpkh_button = tk.Button(self.bmpkh_segment_sub_frm0, text="Load BMPKH", width=20, command=lambda: self.__loadHashInto(self.bmpkh_box))
         self.bmpkh_err = tk.Label(self.bmpkh_segment_sub_frm0, text="", fg="#c00000")
         
         self.bmpkh_box.grid(row=0, column=0)
@@ -1579,6 +1556,13 @@ It is advised to Write Protect BMPKH Efuses (via write protect feature) as alter
             self.bmpkh_override.set(state["override"])
             self.bmpkh_read_protect.set(state["read-protect"])
             self.bmpkh_write_protect.set(state["write-protect"])
+
+    def __loadHashInto(self, entry):
+        """
+        Load a public-key hash into an MPKH entry and validate the result.
+        """
+        calculate_hash_from_file(entry)
+        self.validateMPKHValues()
 
     def validateMPKHValues(self, check_empty=False):
         """
@@ -2635,6 +2619,8 @@ To read-protect efuse rows, the corresponding MMRs also need to be protected usi
                         self.ext_otp_data[i].insert("0", "{:08x}".format(integer))
         except Exception as e:
             print("Error: ", e)
+        else:
+            self.validateExtOtpValues()
     
     def __loadExtOtpWPFlags(self):
         """
@@ -2693,6 +2679,7 @@ To read-protect efuse rows, the corresponding MMRs also need to be protected usi
         for i in range(0, 64):
             self.rp_flags[i][0].set(0)
             self.wp_flags[i][0].set(0)
+        self.validateExtOtpValues()
     
     #####################################################
     # FUNCTIONS TO CREATE AND INTERACT WITH WIDGETS - END
@@ -2798,6 +2785,55 @@ To read-protect efuse rows, the corresponding MMRs also need to be protected usi
             else:
                 self.__showWidgets(cmd_id)
         self.__showWidgets("bottom0")
+        self.__validateInputs()
+    
+    def __bindInputValidation(self):
+        """
+        Validate field contents when the user changes them.
+        """
+        def bind_entry(widget, validator):
+            widget.bind("<KeyRelease>", lambda event, v=validator: v())
+            widget.bind("<<Paste>>", lambda event, w=widget, v=validator: w.after_idle(v))
+
+        def bind_spinbox(widget, validator):
+            bind_entry(widget, validator)
+            widget.configure(command=validator)
+
+        bind_entry(self.mpk_opts_box, self.validateMPKHValues)
+        bind_entry(self.smpkh_box, self.validateMPKHValues)
+        bind_entry(self.bmpkh_box, self.validateMPKHValues)
+        bind_spinbox(self.key_cnt_menu, self.__validateKeyCntAndRev)
+        bind_spinbox(self.key_rev_menu, self.validateKeyRevValue)
+        bind_spinbox(self.sbl_swrev_menu, self.validateSBLSWRevValue)
+        bind_spinbox(self.sysfw_swrev_menu, self.validateSYSFWSWRevValue)
+        bind_spinbox(self.brdcfg_swrev_menu, self.validateBRDCFGSWRevValue)
+        bind_entry(self.msv_menu, self.validateMSVValue)
+        bind_entry(self.boot_mode_menu, self.validateBootModeValues)
+        bind_spinbox(self.ext_otp_size, self.validateExtOtpValues)
+        bind_spinbox(self.ext_otp_index, self.validateExtOtpValues)
+        for entry in self.ext_otp_data:
+            bind_entry(entry, self.validateExtOtpValues)
+
+    def __validateKeyCntAndRev(self):
+        """
+        Key revision is checked against key count, so both are validated together.
+        """
+        self.validateKeyCntValue()
+        self.validateKeyRevValue()
+
+    def __validateInputs(self):
+        """
+        Re-run field validation after a selection change that affects which inputs apply.
+        """
+        self.validateMPKHValues()
+        self.validateKeyCntValue()
+        self.validateKeyRevValue()
+        self.validateSBLSWRevValue()
+        self.validateSYSFWSWRevValue()
+        self.validateBRDCFGSWRevValue()
+        self.validateMSVValue()
+        self.validateBootModeValues()
+        self.validateExtOtpValues()
     
     def __updateKeywrABI(self, major, minor):
         """
@@ -3005,6 +3041,7 @@ To read-protect efuse rows, the corresponding MMRs also need to be protected usi
             self.__showWidgets(cmd_id)
         
         self.__showWidgets("bottom0")
+        self.__validateInputs()
 
     def __updateGUIUponStateImport(self, cmd_id):
         """
@@ -3028,6 +3065,7 @@ To read-protect efuse rows, the corresponding MMRs also need to be protected usi
             self.__showWidgets(cmd_id)
         
         self.__showWidgets("bottom0")
+        self.__validateInputs()
     
     ###############################################
     # FUNCTIONS TO MANAGE THE GUI IN REALTIME - END
